@@ -1,0 +1,10 @@
+/build/
+/.mygo/
+mygo_windows_*.syso
+
+# Local secrets and runtime files never belong in the repository.
+vault.json
+broker.json
+*.exe
+.env
+.DS_Store
