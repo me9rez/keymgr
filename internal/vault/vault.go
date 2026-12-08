@@ -48,6 +48,8 @@ var (
 	ErrLocked = errors.New("vault is locked")
 	// ErrNotFound means no entry has that name.
 	ErrNotFound = errors.New("secret not found")
+	// ErrNameExists means another entry already uses that name.
+	ErrNameExists = errors.New("secret name already exists")
 	// ErrBadName means the name is empty, too long or has control characters.
 	ErrBadName = errors.New("invalid secret name")
 )
@@ -297,6 +299,61 @@ func (v *Vault) Put(name, value, note string) error {
 	v.entries = next
 	if err := v.saveLocked(); err != nil {
 		v.entries = old
+		return err
+	}
+	return nil
+}
+
+// Update replaces a secret's name, value and note in one save. Renaming
+// to an existing name fails; renaming to the same name only updates the
+// other fields.
+func (v *Vault) Update(old, new, value, note string) error {
+	old = strings.TrimSpace(old)
+	new = strings.TrimSpace(new)
+	if old == "" {
+		return ErrNotFound
+	}
+	if err := ValidateName(new); err != nil {
+		return err
+	}
+	if len(value) > maxValueLength {
+		return fmt.Errorf("secret is longer than %d bytes", maxValueLength)
+	}
+	if len(note) > maxNoteLength {
+		return fmt.Errorf("note is longer than %d characters", maxNoteLength)
+	}
+	if v == nil || v.Locked() {
+		return ErrLocked
+	}
+
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	next := append([]Entry(nil), v.entries...)
+	idx := -1
+	for i := range next {
+		if next[i].Name == old {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return ErrNotFound
+	}
+	if new != old {
+		for i := range next {
+			if i != idx && next[i].Name == new {
+				return ErrNameExists
+			}
+		}
+		next[idx].Name = new
+	}
+	next[idx].Value = value
+	next[idx].Note = note
+	next[idx].Updated = time.Now().UTC()
+	previous := v.entries
+	v.entries = next
+	if err := v.saveLocked(); err != nil {
+		v.entries = previous
 		return err
 	}
 	return nil

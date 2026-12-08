@@ -62,14 +62,14 @@ type Server struct {
 	infoPath string
 	info     Info
 	provider Provider
-	onAccess func(name string)
+	onAccess func(op, name string)
 
 	closeOnce sync.Once
 }
 
 // Start listens on loopback and writes infoPath for the CLI. onAccess may
-// be nil; it runs after a successful read.
-func Start(infoPath string, p Provider, onAccess func(name string)) (*Server, error) {
+// be nil; it runs after a successful read or listing.
+func Start(infoPath string, p Provider, onAccess func(op, name string)) (*Server, error) {
 	if _, ok := Status(infoPath); ok {
 		return nil, ErrAlreadyRunning
 	}
@@ -194,8 +194,8 @@ func (s *Server) handle(conn net.Conn) {
 			resp.Error = "unknown operation"
 		}
 	}
-	if resp.OK && req.Op == "get" && s.onAccess != nil {
-		s.onAccess(req.Name)
+	if resp.OK && (req.Op == "get" || req.Op == "list") && s.onAccess != nil {
+		s.onAccess(req.Op, req.Name)
 	}
 	json.NewEncoder(conn).Encode(resp)
 }

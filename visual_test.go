@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"keymgr/internal/config"
 	"keymgr/internal/vault"
@@ -34,6 +35,11 @@ func TestUnlockedViewRenders(t *testing.T) {
 	a.mode.Set(modeUnlocked)
 	a.openEntry("OPENAI_API_KEY")
 	a.cliOn.Set(false)
+	a.cliLog.Set([]cliRequest{
+		{Time: time.Now(), Op: "get", Name: "OPENAI_API_KEY"},
+		{Time: time.Now().Add(-time.Minute), Op: "list", Name: ""},
+	})
+	a.showLog.Set(true)
 	t.Cleanup(func() { a.stopCLI(); v.Lock() })
 
 	tt := ui.NewTester(a.view, 920, 620)

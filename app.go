@@ -58,8 +58,17 @@ type app struct {
 	cliOn      *ui.Signal[bool]
 	cliStatus  *ui.Signal[string]
 	lastAccess *ui.Signal[string]
+	cliLog     *ui.Signal[[]cliRequest]
+	showLog    *ui.Signal[bool]
 
 	confirmDelete *ui.Signal[bool]
+}
+
+// cliRequest is one logged CLI call: a name read or a listing.
+type cliRequest struct {
+	Time time.Time
+	Op   string
+	Name string
 }
 
 func newApp(paths config.Paths) *app {
@@ -85,6 +94,8 @@ func newApp(paths config.Paths) *app {
 		cliOn:         ui.NewSignal(false),
 		cliStatus:     ui.NewSignal("CLI 已关闭"),
 		lastAccess:    ui.NewSignal("尚无 CLI 请求"),
+		cliLog:        ui.NewSignalFunc[[]cliRequest](nil, slices.Equal),
+		showLog:       ui.NewSignal(false),
 		confirmDelete: ui.NewSignal(false),
 	}
 }
@@ -215,6 +226,7 @@ func (a *app) unlockedView() {
 			a.sidebar()
 			a.editor()
 		})
+		ui.Show(a.showLog, func() { a.logView() })
 	})
 	ui.Dialog(a.confirmDelete, func(ui.Element) {
 		ui.Text("删除密钥？").Style(h2)
@@ -234,6 +246,7 @@ func (a *app) header() {
 			ui.Text(a.lastAccess).Style(small)
 		})
 		ui.Switch(a.cliOn, "CLI 访问")
+		ui.Button("日志").Tooltip("查看本次运行的 CLI 请求记录").OnClick(func() { a.showLog.Set(!a.showLog.Peek()) })
 		ui.Button("锁定").OnClick(a.lock)
 	})
 	ui.Watch(a.cliOn.Get, func(on, _ bool) { a.applyCLI(on) })
@@ -305,6 +318,56 @@ func (a *app) editor() {
 	})
 }
 
+func (a *app) logView() {
+	var (
+		logPanel = s.Of(
+			s.Padding(10, 20), s.Gap(8),
+			s.Background(s.Palette.Surface),
+			s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border),
+		)
+		logRow = s.Of(
+			s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(12),
+			s.Padding(4, 8), s.Radius(6),
+			s.Hover(s.Background(s.Palette.SurfaceHover)),
+		)
+	)
+
+	ui.Column().Style(logPanel).Children(func() {
+		ui.Row().Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8)).Children(func() {
+			ui.Text("CLI 请求日志").Style(s.FontSize(14), s.FontWeight(s.Bold))
+			ui.Text("仅保存在本次运行").Style(small)
+			ui.Spacer()
+			ui.Button("清空").Disabled(func() bool { return len(a.cliLog.Peek()) == 0 }).
+				OnClick(func() { a.cliLog.Set(nil) })
+			ui.Button("收起").OnClick(func() { a.showLog.Set(false) })
+		})
+		ui.ScrollView().Style(s.Height(180), s.MinHeight(0), s.Gap(2)).Children(func() {
+			ui.For(a.cliLog, func(e cliRequest) string {
+				return fmt.Sprintf("%d|%s|%s", e.Time.UnixNano(), e.Op, e.Name)
+			}, func(e cliRequest) {
+				ui.Row().Style(logRow).Children(func() {
+					ui.Text(e.Time.Format("15:04:05")).Style(small, s.Width(64))
+					ui.Text(opLabel(e.Op)).Style(small, s.Width(48))
+					ui.Text(e.Name).Style(mono, s.Grow(1), s.SingleLine(true))
+				})
+			})
+			ui.Show(func() bool { return len(a.cliLog.Get()) == 0 }, func() {
+				ui.Text("尚无请求").Style(s.Padding(4, 8), small)
+			})
+		})
+	})
+}
+
+func opLabel(op string) string {
+	switch op {
+	case "get":
+		return "取用"
+	case "list":
+		return "列表"
+	}
+	return op
+}
+
 func (a *app) form() {
 	title := ui.NewMemo(func() string {
 		if a.creating.Get() {
@@ -316,8 +379,8 @@ func (a *app) form() {
 	ui.Column().Style(s.MaxWidth(680), s.Gap(14)).Children(func() {
 		ui.Text(title).Style(h2)
 
-		field("名称（CLI 用它引用密钥）", func() {
-			ui.TextInput(a.name).ReadOnly(func() bool { return !a.creating.Get() }).
+		field("名称（CLI 用它引用密钥，可改名）", func() {
+			ui.TextInput(a.name).
 				Placeholder("例如 OPENAI_API_KEY").Label("名称").
 				Style(s.Width(s.Fill), mono)
 		})
@@ -452,12 +515,25 @@ func (a *app) stopCLI() {
 	}
 }
 
-func (a *app) noteAccess(name string) {
+func (a *app) noteAccess(op, name string) {
 	if a.win == nil {
 		return
 	}
 	a.win.Update(func() {
-		a.lastAccess.Set(fmt.Sprintf("最近请求：%s · %s", name, time.Now().Format("15:04:05")))
+		a.cliLog.Update(func(l []cliRequest) []cliRequest {
+			next := make([]cliRequest, 0, len(l)+1)
+			next = append(next, cliRequest{Time: time.Now(), Op: op, Name: name})
+			next = append(next, l...)
+			if len(next) > 200 {
+				next = next[:200]
+			}
+			return next
+		})
+		shown := name
+		if shown == "" {
+			shown = opLabel(op)
+		}
+		a.lastAccess.Set(fmt.Sprintf("最近请求：%s · %s", shown, time.Now().Format("15:04:05")))
 	})
 }
 
@@ -590,10 +666,20 @@ func (a *app) save() {
 				return
 			}
 		}
-	}
-	if err := a.vault.Put(name, a.value.Peek(), strings.TrimSpace(a.note.Peek())); err != nil {
-		a.errMsg.Set(userError(err))
-		return
+		if err := a.vault.Put(name, a.value.Peek(), strings.TrimSpace(a.note.Peek())); err != nil {
+			a.errMsg.Set(userError(err))
+			return
+		}
+	} else {
+		old := a.selected.Peek()
+		if old == "" {
+			a.errMsg.Set("没有选中的密钥。")
+			return
+		}
+		if err := a.vault.Update(old, name, a.value.Peek(), strings.TrimSpace(a.note.Peek())); err != nil {
+			a.errMsg.Set(userError(err))
+			return
+		}
 	}
 	a.errMsg.Set("")
 	a.refreshList()
@@ -649,6 +735,8 @@ func userError(err error) string {
 		return "保险库已存在。"
 	case errors.Is(err, vault.ErrNotFound):
 		return "找不到这个密钥。"
+	case errors.Is(err, vault.ErrNameExists):
+		return "同名密钥已存在。"
 	case errors.Is(err, vault.ErrLocked):
 		return "保险库已锁定。"
 	case errors.Is(err, vault.ErrBadName):

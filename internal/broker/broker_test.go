@@ -27,7 +27,10 @@ func (f *fakeProvider) List() []vault.Meta {
 func TestServerServesGetAndList(t *testing.T) {
 	infoPath := filepath.Join(t.TempDir(), "broker.json")
 	p := &fakeProvider{secrets: map[string]string{"A": "one"}}
-	srv, err := Start(infoPath, p, nil)
+	var accessed []string
+	srv, err := Start(infoPath, p, func(op, name string) {
+		accessed = append(accessed, op+" "+name)
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,6 +52,9 @@ func TestServerServesGetAndList(t *testing.T) {
 	}
 	if len(p.asked) != 2 {
 		t.Fatalf("provider asked %v", p.asked)
+	}
+	if len(accessed) != 2 || accessed[0] != "get A" || accessed[1] != "list " {
+		t.Fatalf("onAccess saw %v", accessed)
 	}
 }
 

@@ -93,6 +93,47 @@ func TestShortPassword(t *testing.T) {
 	}
 }
 
+func TestUpdateRenamesAndEdits(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "vault.json")
+	v, err := Create(path, password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := v.Put("OLD", "value-1", "note-1"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := v.Update("OLD", "NEW", "value-2", "note-2"); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := v.Get("NEW"); !ok || got != "value-2" {
+		t.Fatalf("Get NEW = %q, %v", got, ok)
+	}
+	if _, ok := v.Get("OLD"); ok {
+		t.Fatal("old name still resolves")
+	}
+	metas := v.List()
+	if len(metas) != 1 || metas[0].Name != "NEW" || metas[0].Note != "note-2" {
+		t.Fatalf("List = %+v", metas)
+	}
+
+	if err := v.Put("OTHER", "x", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.Update("OTHER", "NEW", "y", ""); !errors.Is(err, ErrNameExists) {
+		t.Fatalf("rename onto existing name = %v", err)
+	}
+	if err := v.Update("missing", "D", "y", ""); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("rename missing = %v", err)
+	}
+	if err := v.Update("NEW", "bad name", "y", ""); !errors.Is(err, ErrBadName) {
+		t.Fatalf("rename to bad name = %v", err)
+	}
+	if got, ok := v.Get("NEW"); !ok || got != "value-2" {
+		t.Fatalf("failed updates changed the entry: %q, %v", got, ok)
+	}
+}
+
 func TestValidateName(t *testing.T) {
 	for _, name := range []string{"OPENAI_API_KEY", "github.token", "中文密钥", "a-b_c"} {
 		if err := ValidateName(name); err != nil {
