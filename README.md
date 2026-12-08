@@ -89,6 +89,17 @@ go tool mygo vet .   # 原生 UI 的静态检查
 锁定时 CLI 会提示先解锁。若直接在没有应用的情况下运行，CLI 会在终端
 询问主密码（管道输入也可），但 agent 不应走这条路。
 
+### 托盘
+
+关闭窗口不会退出应用：Keymgr 会隐藏到系统托盘，保险库保持解锁，
+CLI 继续可用。托盘菜单：
+
+- **打开 Keymgr**：恢复窗口
+- **锁定并隐藏**：锁定保险库并停止 CLI broker
+- **退出**：锁定并完全退出
+
+再次启动 Keymgr 会唤回已有窗口（单实例），不会产生第二个托盘图标。
+
 ## 给 agent 的 skill
 
 `keymgr skill` 打印内置的 skill；`keymgr skill install` 安装到常见目录。

@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/rand"
+	_ "embed"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -25,13 +26,18 @@ const (
 	modeUnlocked = "unlocked"
 )
 
+//go:embed resources/tray.png
+var trayIcon []byte
+
 // app is the window's state. Secrets live in app.vault, never in a signal:
 // the editor's fields hold only the entry being edited.
 type app struct {
-	paths config.Paths
-	win   *mygo.Window
-	vault *vault.Vault
-	srv   *broker.Server
+	paths    config.Paths
+	win      *mygo.Window
+	vault    *vault.Vault
+	srv      *broker.Server
+	tray     *mygo.Tray
+	quitting bool
 
 	mode     *ui.Signal[string]
 	password *ui.Signal[string]
@@ -407,9 +413,11 @@ func (a *app) lock() {
 	a.lastAccess.Set("尚无 CLI 请求")
 	a.cliOn.Set(false)
 	a.mode.Set(modeLocked)
+	a.updateTrayTip()
 }
 
 func (a *app) applyCLI(on bool) {
+	defer a.updateTrayTip()
 	if on {
 		if a.vault == nil || a.vault.Locked() {
 			a.cliStatus.Set("保险库已锁定")
@@ -451,6 +459,77 @@ func (a *app) noteAccess(name string) {
 	a.win.Update(func() {
 		a.lastAccess.Set(fmt.Sprintf("最近请求：%s · %s", name, time.Now().Format("15:04:05")))
 	})
+}
+
+// setupTray puts Keymgr in the notification area. Closing the window
+// hides it there; the vault stays unlocked and the CLI keeps working
+// until the user locks or quits from this menu.
+func (a *app) setupTray() {
+	menu := mygo.NewMenu([]*mygo.MenuItem{
+		{
+			Label: "打开 Keymgr",
+			Click: func(*mygo.MenuItem, *mygo.Window) { a.showWindow() },
+		},
+		{
+			Label: "锁定并隐藏",
+			Click: func(*mygo.MenuItem, *mygo.Window) {
+				a.lock()
+				a.hideToTray()
+			},
+		},
+		mygo.Separator(),
+		{
+			Label: "退出",
+			Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() },
+		},
+	})
+	tray, err := mygo.NewTray(mygo.TrayOptions{
+		ID:      "main",
+		Icon:    trayIcon,
+		ToolTip: "Keymgr",
+		Menu:    menu,
+	})
+	if err != nil {
+		log.Println("tray:", err)
+		return
+	}
+	a.tray = tray
+	a.updateTrayTip()
+}
+
+func (a *app) showWindow() {
+	if a.win == nil || a.win.IsDestroyed() {
+		return
+	}
+	a.win.Show()
+	a.win.Restore()
+	a.win.Focus()
+}
+
+func (a *app) hideToTray() {
+	if a.win == nil || a.win.IsDestroyed() {
+		return
+	}
+	a.win.Hide()
+	a.updateTrayTip()
+}
+
+func (a *app) updateTrayTip() {
+	if a.tray == nil {
+		return
+	}
+	tip := "Keymgr · 已锁定"
+	switch a.mode.Peek() {
+	case modeSetup:
+		tip = "Keymgr · 尚未创建保险库"
+	case modeUnlocked:
+		if a.cliOn.Peek() {
+			tip = "Keymgr · 已解锁 · CLI 开启"
+		} else {
+			tip = "Keymgr · 已解锁 · CLI 关闭"
+		}
+	}
+	a.tray.SetToolTip(tip)
 }
 
 func (a *app) refreshList() {
@@ -604,7 +683,11 @@ func runGUI() {
 	if err := paths.Ensure(); err != nil {
 		log.Fatal(err)
 	}
+	if !mygo.App.RequestSingleInstanceLock() {
+		return
+	}
 	a := newApp(paths)
+	mygo.App.OnSecondInstance(func([]string, string) { a.showWindow() })
 	mygo.App.WhenReady(func() {
 		a.win = mygo.NewWindow(mygo.WindowOptions{
 			Title:     "Keymgr",
@@ -615,7 +698,18 @@ func runGUI() {
 			StateKey:  "main",
 			Content:   ui.View(a.view),
 		})
+		a.win.OnClose(func(e *mygo.CloseEvent) {
+			// Without a tray icon there would be no way back, so keep the
+			// ordinary close in that case.
+			if a.quitting || a.tray == nil {
+				return
+			}
+			e.PreventDefault()
+			a.hideToTray()
+		})
+		a.setupTray()
 		mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
+			a.quitting = true
 			a.stopCLI()
 			if a.vault != nil {
 				a.vault.Lock()

@@ -65,7 +65,8 @@ keymgr run STRIPE_KEY -- sh -c 'tool --api-key "$STRIPE_KEY"'
 ## 5. 保险库未解锁时
 
 `keymgr run` 会报：`keymgr app is not running or is locked`。
-此时请用户打开 Keymgr、解锁，并确认右上角 **CLI 访问** 已开启。
+此时请用户从系统托盘打开 Keymgr（关闭窗口只会隐藏到托盘），解锁，
+并确认右上角 **CLI 访问** 已开启。
 
 绝不要要求用户把密钥或主密码粘贴到对话里。CLI 没安装时，请用户先构建/安装，不要自己去翻保险库文件。
 
