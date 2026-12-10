@@ -1,43 +1,169 @@
-# Keymgr
+<p align="center">
+  <img src="resources/icon.png" width="112" alt="Keymgr">
+</p>
 
-本地加密的密钥管理器：原生 MyGo 界面，加上一个给 agent 用的 CLI 和 skill。
-密钥只以密文落盘；agent 运行命令时由 CLI 把密钥注入子进程的环境变量，
-**不需要、也不应该把明文读进对话**。
+<h1 align="center">Keymgr</h1>
+
+<p align="center">
+  本地加密的密钥管理器：人和 agent 共用一套密钥，明文不进对话。
+</p>
+
+<p align="center">
+  <a href="https://github.com/me9rez/keymgr/releases/latest"><img src="https://img.shields.io/github/v/release/me9rez/keymgr?display_name=tag" alt="最新版本"></a>
+  <img src="https://img.shields.io/badge/platform-Windows%20x64-0078D4" alt="平台：Windows x64">
+  <img src="https://img.shields.io/badge/Go-1.27+-00ADD8?logo=go&logoColor=white" alt="Go 1.27+">
+</p>
 
 ![Keymgr 主界面](docs/screenshot.png)
 
-## 它解决什么
+## 为什么
 
-- 用户在一个本机窗口里管理密钥（新增、编辑、重命名、删除、复制、随机生成），
-  并在日志面板里查看本次运行的 CLI 请求记录。
-- agent 需要 API key 时，运行：
+Agent 要调用 API，就得拿到 API key。把 key 粘进对话、写进 `.env`、或者让它出现在
+命令历史里，都会让明文留在不该留的地方。
 
-  ```bash
-  keymgr run OPENAI_API_KEY -- node script.js
-  ```
+Keymgr 把密钥加密保存在本机；agent 需要时只运行一条命令，CLI 通过本机回环通道
+取出密钥并注入子进程的环境变量。agent 看得到命令输出，看不到密钥值。
 
-  子进程拿到 `OPENAI_API_KEY`，agent 只看到命令输出，看不到值。
-- `keymgr list --json` 只返回名称、备注和更新时间。
-- `keymgr get NAME` 默认拒绝输出明文；只有人工查看时加 `--reveal`。
+## 功能
 
-## 组成
+- **原生桌面界面**：MyGo 原生 UI，不需要 Bun 或 webview；新增、编辑、重命名、
+  删除、复制、随机生成、备注和搜索都在一个窗口里完成。
+- **整库加密**：scrypt 派生密钥，AES-256-GCM 加密整个保险库；主密码不落盘，
+  锁定后内存中的密钥会被清零。
+- **CLI 注入**：`keymgr run NAME -- 命令`，密钥只进入子进程环境变量。
+  默认不输出明文，`list` 也只返回名称、备注和更新时间。
+- **运行日志**：右侧面板显示本次运行的 `get` / `list` 请求，可拖拽调整宽度，
+  随时清空或收起。
+- **托盘常驻**：关闭窗口隐藏到托盘，保险库保持解锁，CLI 继续可用；左键点击
+  托盘图标直接打开窗口，右键显示菜单。
+- **单实例**：重复启动只会唤回已有窗口，不会产生第二个托盘图标。
+- **Agent skill**：内置 skill，教 agent 用正确、安全的方式取用密钥。
 
-| 部分 | 路径 | 作用 |
-| --- | --- | --- |
-| 桌面应用 | `main.go`, `app.go` | MyGo 原生 UI；解锁后成为 CLI 的本地 broker |
-| CLI | `cmd/keymgr` | `list` / `run` / `status` / `get` / `skill` |
-| 加密保险库 | `internal/vault` | scrypt 派生密钥，AES-256-GCM 加密整个保险库 |
-| 本地 broker | `internal/broker` | 仅监听 127.0.0.1，随机 token，仅提供按名取密钥 |
-| Agent skill | `internal/skill/SKILL.md` | 教 agent 正确、安全地使用 CLI |
+## 下载与安装
 
-数据位置：`%APPDATA%\keymgr\vault.json`（Windows）、
-`~/Library/Application Support/keymgr/`（macOS）、
-`~/.config/keymgr/`（Linux）。设置 `KEYMGR_HOME` 可覆盖。
+Windows x64 预编译版本在 [Releases](https://github.com/me9rez/keymgr/releases/latest)：
 
-应用解锁并开启“CLI 访问”时，会在同目录写一个 `broker.json`
-（地址 + 随机 token，0600），退出、锁定或关闭开关时删除。
+| 文件 | 用途 |
+| --- | --- |
+| `keymgr-setup-x.y.z-amd64.exe` | 安装包 |
+| `keymgr-x.y.z-windows-amd64-portable.zip` | 免安装版，解压后运行 `keymgr-desktop.exe` |
+| `keymgr-cli.exe` | 命令行，放到 PATH 后使用 |
+| `SHA256SUMS.txt` | 校验和 |
 
-## 构建与安装
+二进制未签名，Windows SmartScreen 可能提示。首次运行会要求设置主密码（至少 8 位），
+忘记主密码无法恢复。
+
+仓库源码也可在 macOS / Linux 上构建，目前未提供预编译包。
+
+## 快速开始
+
+1. 打开 Keymgr，设置主密码，新建密钥（例如 `OPENAI_API_KEY`）。
+2. 保持应用解锁；右上角「CLI 访问」默认开启。
+3. 在终端里使用：
+
+   ```bash
+   keymgr list --json
+   keymgr run OPENAI_API_KEY -- node script.js
+   ```
+
+   子进程拿到 `OPENAI_API_KEY`，不会有明文进入对话或日志。
+
+4. 把 skill 安装到常见 agent 目录：
+
+   ```bash
+   keymgr skill install
+   ```
+
+## CLI
+
+```text
+keymgr list [--json]                 列出名称、备注和更新时间
+keymgr run NAME [--env VAR] -- 命令  把密钥注入子进程环境变量
+keymgr run --with NAME[=VAR] ... -- 命令
+keymgr get NAME --reveal             打印明文（仅供人工查看）
+keymgr status                        查看应用与 broker 状态
+keymgr skill [install]               输出或安装 agent skill
+```
+
+默认环境变量名是密钥名大写、非字母数字换成 `_`；用 `--env VAR` 或
+`--with NAME=VAR` 可以指定。CLI 不经过 shell，`|`、`>`、`&&` 需要写进
+`bash -lc '...'` 或 `pwsh -Command '...'` 里。
+
+应用未运行或保险库锁定时，CLI 会提示先打开 Keymgr 解锁。直接在没有应用的情况下
+运行 CLI，会在终端询问主密码（也支持管道输入），但 agent 不应该走这条路。
+
+## 托盘与单实例
+
+关闭窗口不会退出应用：Keymgr 隐藏到系统托盘，保险库保持解锁，CLI 继续可用。
+
+- **左键点击**托盘图标：打开并聚焦主窗口
+- **右键**：打开菜单
+  - **打开 Keymgr**：恢复窗口
+  - **锁定并隐藏**：锁定保险库并停止 CLI broker
+  - **退出**：锁定并完全退出
+
+再次启动 Keymgr 会唤回已有窗口。托盘图标使用单色模板，浅色任务栏显示深色线条，
+深色任务栏自动反白。
+
+## 给 agent 的 skill
+
+`keymgr skill` 打印内置 skill，`keymgr skill install` 安装到常见目录
+（`~/.agents/skills`、`~/.claude/skills` 和 OpenCode 的 skills 目录）。核心规则：
+
+- 先 `keymgr list --json` 找名称，不要猜。
+- 用 `keymgr run NAME -- 命令` 注入，不打印、不写文件、不拼进 URL。
+- 不用 `keymgr get`，不向用户索要密钥或主密码。
+- 提示未解锁时，请用户打开 Keymgr 解锁并开启 CLI 访问。
+
+## 安全模型
+
+**保护**
+
+- 保险库文件整体加密（AES-256-GCM），主密码不落盘。
+- GUI 与 CLI 之间的通道是 loopback TCP + 随机 token，token 文件仅当前用户可读，
+  锁定、退出或关闭 CLI 访问时删除。
+- CLI 默认不输出明文；错误信息只包含密钥名称。
+- 密钥只在解锁进程的内存和子进程的环境变量中出现。
+- 锁定会清除内存中的密钥并丢弃解密后的条目。
+
+**不防**
+
+- 同用户的恶意进程可以读 `broker.json`、调用 broker，或直接读子进程环境。
+  这个模型防的是“密钥意外出现在 agent 对话 / 日志 / 提交里”，不是防本机上
+  同用户的恶意软件。
+- agent 若主动运行 `printenv` 或 `keymgr get --reveal`，仍然可以泄露；skill
+  明确禁止，但无法从技术上阻止一个故意作恶的 agent。
+- 没有自动锁定或系统钥匙串集成；关闭窗口只会隐藏到托盘，需要从托盘
+  “锁定并隐藏”或“退出”才停止 broker。
+
+## 数据与备份
+
+| 系统 | 默认位置 |
+| --- | --- |
+| Windows | `%APPDATA%\keymgr\vault.json` |
+| macOS | `~/Library/Application Support/keymgr/vault.json` |
+| Linux | `~/.config/keymgr/vault.json` |
+
+设置 `KEYMGR_HOME` 可覆盖目录。桌面应用和 CLI 必须使用同一个 `KEYMGR_HOME`，
+否则 CLI 找不到正在运行的应用。
+
+整个保险库就是一个加密文件，备份只需复制 `vault.json`；恢复时把它放回原目录即可。
+数据格式与 v0.1.0 / v0.2.0 兼容，可直接替换。
+
+## 项目结构
+
+```text
+.
+├── main.go, app.go     桌面应用（MyGo 原生 UI、托盘、日志面板）
+├── cmd/keymgr          CLI
+├── internal/vault      加密保险库（scrypt + AES-256-GCM）
+├── internal/broker     GUI 与 CLI 之间的本机 broker
+├── internal/skill      内置 agent skill
+├── resources           应用图标与托盘图标
+└── scripts/install.ps1 安装 CLI 与 skill
+```
+
+## 从源码构建
 
 需要 Go 1.27+；原生 UI 不需要 Bun 或 webview。
 
@@ -53,13 +179,13 @@ go build -trimpath -o build\keymgr-cli.exe .\cmd\keymgr
 
 ```powershell
 .\scripts\install.ps1
+
 # 若 PowerShell 执行策略阻止：
-# powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
+powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 ```
 
 脚本会把 `keymgr-cli.exe` 复制为 `%USERPROFILE%\.local\bin\keymgr.exe`，
-并运行 `keymgr skill install`（写入 `~/.agents/skills/keymgr`、
-`~/.claude/skills/keymgr` 和 OpenCode 的 skills 目录）。
+并运行 `keymgr skill install`。
 
 开发时：
 
@@ -68,68 +194,6 @@ go tool mygo dev     # 应用热重载
 go test ./...        # 加密、broker、CLI、原生 UI 测试
 go tool mygo vet .   # 原生 UI 的静态检查
 ```
-
-## 使用
-
-1. 打开 Keymgr，第一次运行时设置主密码（至少 8 位）。
-2. 新建密钥，名称就是 CLI 里的名字，例如 `OPENAI_API_KEY`。
-3. 保持应用解锁，“CLI 访问”默认开启；需要时用右上角开关关闭。
-4. 回到终端：
-
-   ```bash
-   keymgr list --json
-   keymgr run OPENAI_API_KEY -- node script.js
-   keymgr run DATABASE_URL --env DB_URL -- ./migrate
-   keymgr run --with OPENAI_API_KEY --with OPENAI_ORG_ID -- node sync.js
-   ```
-
-默认环境变量名是名称大写、非字母数字换成 `_`；`--env VAR` 或
-`--with NAME=VAR` 可以指定。CLI 不经过 shell，`|`、`>`、`&&` 要写进
-`bash -lc '...'` / `pwsh -Command '...'` 里。
-
-锁定时 CLI 会提示先解锁。若直接在没有应用的情况下运行，CLI 会在终端
-询问主密码（管道输入也可），但 agent 不应走这条路。
-
-### 托盘
-
-关闭窗口不会退出应用：Keymgr 会隐藏到系统托盘，保险库保持解锁，
-CLI 继续可用。托盘菜单：
-
-- **打开 Keymgr**：恢复窗口
-- **锁定并隐藏**：锁定保险库并停止 CLI broker
-- **退出**：锁定并完全退出
-
-再次启动 Keymgr 会唤回已有窗口（单实例），不会产生第二个托盘图标。
-
-## 给 agent 的 skill
-
-`keymgr skill` 打印内置的 skill；`keymgr skill install` 安装到常见目录。
-核心规则：
-
-- 先 `keymgr list --json` 找名称，不要猜。
-- 用 `keymgr run NAME -- 命令` 注入，不打印、不写文件、不拼进 URL。
-- 不用 `keymgr get`；不向用户索要密钥或主密码。
-- 提示未解锁时，请用户打开 Keymgr 解锁并开启 CLI 访问。
-
-## 安全模型
-
-**保护**
-
-- 保险库文件整体加密（AES-256-GCM）；主密码不落盘。
-- GUI 与 CLI 之间的通道是 loopback TCP + 随机 token，token 文件仅当前
-  用户可读，锁定即删除。
-- CLI 默认不输出明文；错误信息只包含名称。
-- 密钥只在解锁进程的内存和子进程的环境变量中出现。
-
-**不防**
-
-- 同用户的恶意进程可以读 `broker.json`、调用 broker，或直接读子进程
-  环境。这个模型防的是“密钥意外出现在 agent 对话 / 日志 / 提交里”，
-  不是防本机上同用户的恶意软件。
-- agent 若主动运行 `printenv` 或 `keymgr get --reveal`，仍可泄露；skill
-  明确禁止，但无法从技术上阻止一个故意作恶的 agent。
-- 没有自动锁定或系统钥匙串集成；关闭窗口只会隐藏到托盘，需要从托盘
-  “锁定并隐藏”或“退出”才停止 broker。
 
 ## 测试
 
