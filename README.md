@@ -12,6 +12,7 @@
   <a href="https://github.com/me9rez/keymgr/releases/latest"><img src="https://img.shields.io/github/v/release/me9rez/keymgr?display_name=tag" alt="最新版本"></a>
   <img src="https://img.shields.io/badge/platform-Windows%20x64-0078D4" alt="平台：Windows x64">
   <img src="https://img.shields.io/badge/Go-1.27+-00ADD8?logo=go&logoColor=white" alt="Go 1.27+">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="许可证：Apache 2.0"></a>
 </p>
 
 ![Keymgr 主界面](docs/screenshot.png)
@@ -204,3 +205,11 @@ go tool mygo vet .
 
 `TestUnlockedViewRenders` 会在无窗口的情况下把主界面画成图片；设置
 `KEYMGR_VISUAL=路径` 可保存一份用于人工检查。
+
+## 开源协议
+
+本项目采用 [Apache License 2.0](LICENSE)。
+
+```text
+Copyright 2026 me9rez
+```
