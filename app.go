@@ -570,6 +570,10 @@ func (a *app) setupTray() {
 		return
 	}
 	a.tray = tray
+	// A left click brings the window back; the menu stays on right click.
+	// macOS shows a status item's menu on a left click, so there the menu
+	// keeps opening as before.
+	tray.OnClick(a.showWindow)
 	a.updateTrayTip()
 }
 
