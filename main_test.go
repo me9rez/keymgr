@@ -9,6 +9,38 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestLogPanelResizesByDrag(t *testing.T) {
+	dir := t.TempDir()
+	a := newApp(config.Paths{
+		Dir:    dir,
+		Vault:  filepath.Join(dir, "vault.json"),
+		Broker: filepath.Join(dir, "broker.json"),
+	})
+	a.mode.Set(modeUnlocked)
+	a.showLog.Set(true)
+	tt := ui.NewTester(a.view, 920, 620)
+
+	// The handle sits just left of the log panel, at the window's right.
+	x := float32(920 - logDefaultWidth - logResizerWidth + logResizerWidth/2)
+	tt.Drag(ui.Point{X: x, Y: 300}, ui.Point{X: x - 100, Y: 300})
+	if got := a.logWidth.Peek(); got != logDefaultWidth+100 {
+		t.Fatalf("dragged left, the log is %v wide", got)
+	}
+
+	// Dragging past the editor's floor stops at the limit, not off-screen.
+	tt.Drag(ui.Point{X: x - 100, Y: 300}, ui.Point{X: 0, Y: 300})
+	if got, want := a.logWidth.Peek(), logWidthLimit(920); got != want {
+		t.Fatalf("dragged far left, the log is %v wide, want %v", got, want)
+	}
+
+	// Dragging right narrows it, but not below its minimum.
+	hx := float32(920 - logWidthLimit(920) - logResizerWidth + logResizerWidth/2)
+	tt.Drag(ui.Point{X: hx, Y: 300}, ui.Point{X: 900, Y: 300})
+	if got := a.logWidth.Peek(); got != logMinWidth {
+		t.Fatalf("dragged right, the log is %v wide", got)
+	}
+}
+
 func TestSetupAddKeyAndLock(t *testing.T) {
 	dir := t.TempDir()
 	paths := config.Paths{

@@ -24,6 +24,12 @@ const (
 	modeSetup    = "setup"
 	modeLocked   = "locked"
 	modeUnlocked = "unlocked"
+
+	sidebarWidth    = 280
+	logDefaultWidth = 300
+	logMinWidth     = 240
+	logResizerWidth = 6
+	editorMinWidth  = 200
 )
 
 //go:embed resources/tray.png
@@ -60,6 +66,7 @@ type app struct {
 	lastAccess *ui.Signal[string]
 	cliLog     *ui.Signal[[]cliRequest]
 	showLog    *ui.Signal[bool]
+	logWidth   *ui.Signal[float32]
 
 	confirmDelete *ui.Signal[bool]
 }
@@ -96,6 +103,7 @@ func newApp(paths config.Paths) *app {
 		lastAccess:    ui.NewSignal("尚无 CLI 请求"),
 		cliLog:        ui.NewSignalFunc[[]cliRequest](nil, slices.Equal),
 		showLog:       ui.NewSignal(false),
+		logWidth:      ui.NewSignal[float32](logDefaultWidth),
 		confirmDelete: ui.NewSignal(false),
 	}
 }
@@ -113,10 +121,20 @@ var (
 	bodyLook = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Grow(1), s.MinHeight(0))
 
 	sidebarLook = s.Of(
-		s.Width(280), s.NoShrink(true), s.MinHeight(0),
+		s.Width(sidebarWidth), s.NoShrink(true), s.MinHeight(0),
 		s.Padding(12), s.Gap(10),
 		s.Background(s.Palette.Surface),
 		s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border),
+	)
+
+	logColumn = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.NoShrink(true), s.MinHeight(0))
+
+	logResizerLook = s.Of(
+		s.Width(logResizerWidth), s.NoShrink(true),
+		s.Cursor(s.CursorResizeEW),
+		s.Background(s.Palette.Surface),
+		s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border),
+		s.Hover(s.Background(s.Palette.SurfaceHover)),
 	)
 
 	editorLook = s.Of(
@@ -225,8 +243,13 @@ func (a *app) unlockedView() {
 		ui.Row().Style(bodyLook).Children(func() {
 			a.sidebar()
 			a.editor()
+			ui.Show(a.showLog, func() {
+				ui.Row().Style(logColumn).Children(func() {
+					a.logResizer()
+					a.logView()
+				})
+			})
 		})
-		ui.Show(a.showLog, func() { a.logView() })
 	})
 	ui.Dialog(a.confirmDelete, func(ui.Element) {
 		ui.Text("删除密钥？").Style(h2)
@@ -318,12 +341,47 @@ func (a *app) editor() {
 	})
 }
 
+// logWidthLimit is the widest the log panel may be in a window this wide,
+// keeping the editor usable.
+func logWidthLimit(windowWidth float32) float32 {
+	return max(windowWidth-sidebarWidth-logResizerWidth-editorMinWidth, logMinWidth)
+}
+
+// logResizer is the handle that drags the log panel wider or narrower.
+func (a *app) logResizer() {
+	var startX, startWidth float32
+	dragging := false
+	ui.Box().Style(logResizerLook).OnPointer(func(ev ui.PointerEvent) {
+		switch ev.Kind {
+		case ui.PointerPress:
+			if ev.Button != 0 {
+				return
+			}
+			dragging = true
+			startX = ev.Window.X
+			startWidth = min(a.logWidth.Peek(), logWidthLimit(ui.Current().Size().Peek().Width))
+		case ui.PointerMove:
+			if !dragging {
+				return
+			}
+			w := startWidth - (ev.Window.X - startX)
+			a.logWidth.Set(min(max(w, logMinWidth), logWidthLimit(ui.Current().Size().Peek().Width)))
+		case ui.PointerRelease, ui.PointerCancel:
+			dragging = false
+		}
+	})
+}
+
 func (a *app) logView() {
+	size := ui.Current().Size()
 	var (
 		logPanel = s.Of(
-			s.Padding(10, 20), s.Gap(8),
+			s.Width(func() float32 {
+				return min(a.logWidth.Get(), logWidthLimit(size.Get().Width))
+			}),
+			s.NoShrink(true), s.MinHeight(0),
+			s.Padding(12), s.Gap(8),
 			s.Background(s.Palette.Surface),
-			s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border),
 		)
 		logRow = s.Of(
 			s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(12),
@@ -335,13 +393,16 @@ func (a *app) logView() {
 	ui.Column().Style(logPanel).Children(func() {
 		ui.Row().Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8)).Children(func() {
 			ui.Text("CLI 请求日志").Style(s.FontSize(14), s.FontWeight(s.Bold))
+			ui.Spacer()
+			ui.Button("收起").OnClick(func() { a.showLog.Set(false) })
+		})
+		ui.Row().Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8)).Children(func() {
 			ui.Text("仅保存在本次运行").Style(small)
 			ui.Spacer()
 			ui.Button("清空").Disabled(func() bool { return len(a.cliLog.Peek()) == 0 }).
 				OnClick(func() { a.cliLog.Set(nil) })
-			ui.Button("收起").OnClick(func() { a.showLog.Set(false) })
 		})
-		ui.ScrollView().Style(s.Height(180), s.MinHeight(0), s.Gap(2)).Children(func() {
+		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Gap(2)).Children(func() {
 			ui.For(a.cliLog, func(e cliRequest) string {
 				return fmt.Sprintf("%d|%s|%s", e.Time.UnixNano(), e.Op, e.Name)
 			}, func(e cliRequest) {
@@ -560,10 +621,11 @@ func (a *app) setupTray() {
 		},
 	})
 	tray, err := mygo.NewTray(mygo.TrayOptions{
-		ID:      "main",
-		Icon:    trayIcon,
-		ToolTip: "Keymgr",
-		Menu:    menu,
+		ID:             "main",
+		Icon:           trayIcon,
+		IconIsTemplate: true,
+		ToolTip:        "Keymgr",
+		Menu:           menu,
 	})
 	if err != nil {
 		log.Println("tray:", err)
