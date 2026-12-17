@@ -30,10 +30,10 @@ func prepareVault(t *testing.T) config.Paths {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := v.Put("MY_KEY", "super-secret", "demo"); err != nil {
+	if err := v.Put("MY_KEY", "super-secret", "work", "demo"); err != nil {
 		t.Fatal(err)
 	}
-	if err := v.Put("OTHER", "second", ""); err != nil {
+	if err := v.Put("OTHER", "second", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	v.Lock()

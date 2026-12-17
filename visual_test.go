@@ -24,10 +24,10 @@ func TestUnlockedViewRenders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := v.Put("OPENAI_API_KEY", "sk-demo-1234567890", "演示账号"); err != nil {
+	if err := v.Put("OPENAI_API_KEY", "sk-demo-1234567890", "工作", "演示账号"); err != nil {
 		t.Fatal(err)
 	}
-	if err := v.Put("GITHUB_TOKEN", "ghp_demo", "CI"); err != nil {
+	if err := v.Put("GITHUB_TOKEN", "ghp_demo", "工作", "CI"); err != nil {
 		t.Fatal(err)
 	}
 	a.vault = v

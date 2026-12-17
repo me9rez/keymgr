@@ -15,7 +15,7 @@ Keymgr 是一个桌面应用：用户的密钥保存在本机加密保险库中�
 
 ```bash
 keymgr status           # 应用是否已解锁、CLI 是否可用
-keymgr list --json      # [{"name":"OPENAI_API_KEY","note":"...","updated":"..."}]
+keymgr list --json      # [{"name":"OPENAI_API_KEY","group":"...","note":"...","updated":"..."}]
 ```
 
 `name` 就是用户给密钥起的名字。列表里没有、或名称有歧义时，先问用户用哪一把；不要猜，也不要向用户索要密钥值。

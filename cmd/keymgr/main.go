@@ -22,7 +22,7 @@ import (
 	"keymgr/internal/vault"
 )
 
-const version = "0.3.1"
+const version = "0.4.0"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
